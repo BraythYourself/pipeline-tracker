@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pipeline Tracker — Brayth 2026</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap');
+  :root {
+    --bg: #0f0f0f; --surface: #1a1a1a; --border: #2a2a2a; --border-mid: #383838;
+    --text: #e5e5e5; --muted: #888; --faint: #555; --accent: #e8a838; --accent-dim: #2a1e00;
+    --active-bg: #162613; --active-fg: #4ade80;
+    --interview-bg: #0f1f3d; --interview-fg: #60a5fa;
+    --stale-bg: #2a1d00; --stale-fg: #fbb13c;
+    --rejected-bg: #2a0f0f; --rejected-fg: #f87171;
+    --archived-bg: #1e1e1e; --archived-fg: #6b7280;
+    --font: 'IBM Plex Mono', 'Fira Mono', monospace;
+    --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; min-height: 100vh; }
+
+  /* ── SETUP SCREEN ── */
+  #setupScreen {
+    display: none; position: fixed; inset: 0; background: var(--bg);
+    z-index: 200; align-items: center; justify-content: center;
+  }
+  #setupScreen.open { display: flex; }
+  .setup-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 36px; max-width: 520px; width: 90%;
+  }
+  .setup-box h2 { font-family: var(--sans); font-size: 18px; font-weight: 700; color: #f5f5f5; margin-bottom: 8px; }
+  .setup-box p { font-size: 11px; color: var(--muted); line-height: 1.6; margin-bottom: 20px; }
+  .setup-box p a { color: var(--accent); }
+  .setup-field { margin-bottom: 14px; }
+  .setup-field label { display: block; font-size: 10px; color: var(--faint); letter-spacing: .8px; text-transform: uppercase; margin-bottom: 5px; }
+  .setup-field input { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; font-family: var(--font); font-size: 12px; border-radius: 3px; outline: none; }
+  .setup-field input:focus { border-color: var(--accent); }
+  .setup-note { font-size: 10px; color: var(--faint); margin-top: 4px; line-height: 1.5; }
+  .setup-submit { background: var(--accent); color: #0c0c0c; border: none; padding: 9px 20px; font-family: var(--sans); font-weight: 700; font-size: 13px; cursor: pointer; border-radius: 3px; width: 100%; margin-top: 8px; }
+  .setup-submit:hover { background: #f5b94a; }
+  .setup-error { color: var(--rejected-fg); font-size: 11px; margin-top: 8px; display: none; }
+
+  /* ── MAIN APP ── */
+  header { padding: 20px 24px 0; display: flex; justify-content: space-between; align-items: flex-start; }
+  .header-left h1 { font-family: var(--sans); font-size: 17px; font-weight: 700; color: #f5f5f5; }
+  .header-left p { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .sync-status { font-size: 10px; color: var(--faint); display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+  .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex-shrink: 0; transition: background .3s; }
+  .sync-dot.synced { background: var(--active-fg); }
+  .sync-dot.saving { background: var(--accent); }
+  .sync-dot.error { background: var(--rejected-fg); }
+
+  .toolbar { padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filter-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 5px 11px; font-family: var(--font); font-size: 11px; cursor: pointer; border-radius: 3px; transition: all .15s; }
+  .filter-btn:hover { border-color: var(--border-mid); color: var(--text); }
+  .filter-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+  .filter-btn .badge { font-size: 10px; opacity: .7; margin-left: 4px; }
+
+  .toolbar-right { display: flex; gap: 8px; }
+  .settings-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 6px 12px; font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 3px; }
+  .settings-btn:hover { border-color: var(--border-mid); color: var(--text); }
+  .export-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 6px 14px; font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 3px; }
+  .export-btn:hover { border-color: var(--border-mid); color: var(--text); }
+  .add-btn { background: var(--accent); color: #0c0c0c; border: none; padding: 6px 15px; font-family: var(--sans); font-weight: 700; font-size: 12px; cursor: pointer; border-radius: 3px; }
+  .add-btn:hover { background: #f5b94a; }
+
+  .export-panel { margin: 0 24px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 14px; display: none; }
+  .export-panel.open { display: block; }
+  .export-panel p { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+  .export-panel textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--muted); padding: 8px; font-family: var(--font); font-size: 10px; border-radius: 3px; height: 100px; resize: vertical; }
+  .copy-btn { margin-top: 8px; background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 5px 12px; font-family: var(--sans); font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 3px; }
+  .copy-btn:hover { color: var(--text); }
+
+  .form-wrap { margin: 0 24px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 18px; display: none; }
+  .form-wrap.open { display: block; }
+  .form-title { font-family: var(--sans); font-size: 14px; font-weight: 600; color: #f0f0f0; margin-bottom: 14px; }
+  .form-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .form-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .field label { display: block; font-size: 10px; color: var(--faint); letter-spacing: .8px; text-transform: uppercase; margin-bottom: 4px; }
+  .field input, .field select, .field textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 9px; font-family: var(--font); font-size: 12px; border-radius: 3px; outline: none; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+  .field select option { background: var(--surface); }
+  .field textarea { resize: vertical; min-height: 52px; }
+  .field-mb { margin-bottom: 10px; }
+  .ides-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .ides-row input { width: 14px; height: 14px; cursor: pointer; accent-color: var(--accent); flex-shrink: 0; }
+  .ides-row label { font-size: 12px; color: var(--muted); cursor: pointer; }
+  .form-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .cancel-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 6px 13px; font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 3px; }
+  .cancel-btn:hover { color: var(--text); }
+  .submit-btn { background: var(--accent); color: #0c0c0c; border: none; padding: 6px 16px; font-family: var(--sans); font-weight: 700; font-size: 12px; cursor: pointer; border-radius: 3px; }
+  .submit-btn:hover { background: #f5b94a; }
+
+  .table-wrap { padding: 0 24px; overflow-x: auto; }
+  table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; color: var(--faint); font-size: 10px; letter-spacing: .8px; text-transform: uppercase; padding: 7px 9px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 9px 9px; vertical-align: top; border-bottom: 1px solid #161616; }
+  tr:hover td { background: #111; }
+  .co { font-family: var(--sans); font-weight: 600; font-size: 12px; color: #f0f0f0; }
+  .role { color: var(--muted); font-size: 10px; margin-top: 2px; line-height: 1.4; }
+  .days { color: var(--faint); font-size: 9px; margin-top: 3px; }
+  .dt { color: var(--muted); white-space: nowrap; font-size: 11px; }
+  .notes-cell { color: var(--muted); font-size: 10px; line-height: 1.5; max-width: 200px; word-break: break-word; }
+
+  .status-sel { border: none; font-family: var(--font); font-size: 11px; cursor: pointer; padding: 3px 6px; border-radius: 3px; width: 100%; }
+  .status-Active       { background: var(--active-bg);    color: var(--active-fg); }
+  .status-Interviewing { background: var(--interview-bg); color: var(--interview-fg); }
+  .status-Stale        { background: var(--stale-bg);     color: var(--stale-fg); }
+  .status-Rejected     { background: var(--rejected-bg);  color: var(--rejected-fg); }
+  .status-Archived     { background: var(--archived-bg);  color: var(--archived-fg); }
+
+  .ides-check { cursor: pointer; width: 13px; height: 13px; accent-color: var(--accent); }
+  .edit-btn { background: transparent; border: 1px solid var(--border); color: var(--faint); padding: 3px 7px; font-family: var(--font); font-size: 10px; cursor: pointer; border-radius: 2px; }
+  .edit-btn:hover { border-color: var(--border-mid); color: var(--muted); }
+  .empty { text-align: center; color: var(--faint); padding: 40px; }
+
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--muted); }
+  th.sort-active { color: var(--accent); }
+  .sort-arrow { margin-left: 3px; font-size: 9px; }
+
+  footer { padding: 10px 24px 28px; display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
+  footer span { font-size: 10px; color: var(--faint); }
+
+  .toast { position: fixed; bottom: 16px; right: 16px; background: var(--surface); border: 1px solid var(--active-fg); color: var(--active-fg); padding: 7px 12px; font-family: var(--font); font-size: 11px; border-radius: 3px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 100; }
+  .toast.show { opacity: 1; }
+  .toast.error { border-color: var(--rejected-fg); color: var(--rejected-fg); }
+</style>
+</head>
+<body>
+
+<!-- SETUP SCREEN -->
+<div id="setupScreen">
+  <div class="setup-box">
+    <h2>Connect Cloud Storage</h2>
+    <p>
+      This tracker uses <a href="https://jsonbin.io" target="_blank">JSONBin.io</a> for free cross-device sync.
+      Create a free account at jsonbin.io, then follow these steps:<br><br>
+      1. Go to <strong>API Keys</strong> in the left sidebar and copy your <strong>Master Key</strong>.<br>
+      2. Click <strong>New Bin</strong>, name it anything, paste <code>[]</code> as the content, and save.<br>
+      3. Copy the <strong>Bin ID</strong> from the URL bar (the long string after <code>/b/</code>).<br>
+      4. Paste both below and click Connect.
+    </p>
+    <div class="setup-field">
+      <label>JSONBin Master Key</label>
+      <input id="setupKey" type="password" placeholder="$2a$10$...">
+      <div class="setup-note">Stored only in your browser's localStorage — never sent anywhere except JSONBin.</div>
+    </div>
+    <div class="setup-field">
+      <label>Bin ID</label>
+      <input id="setupBin" placeholder="6824f3e...">
+    </div>
+    <div class="setup-error" id="setupError">Could not connect. Check your Key and Bin ID and try again.</div>
+    <button class="setup-submit" onclick="saveConfig()">Connect &amp; Load Data</button>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<header>
+  <div class="header-left">
+    <h1>Pipeline Tracker</h1>
+    <p>Brayth Burdios-Woemmel · Active job search 2026</p>
+    <div class="sync-status">
+      <div class="sync-dot" id="syncDot"></div>
+      <span id="syncLabel">Loading...</span>
+    </div>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="filters" id="filters"></div>
+  <div class="toolbar-right">
+    <button class="settings-btn" onclick="showSetup()">&#9881; Settings</button>
+    <button class="export-btn" onclick="toggleExport()">Export JSON</button>
+    <button class="add-btn" onclick="openForm()">+ Add role</button>
+  </div>
+</div>
+
+<div class="export-panel" id="exportPanel">
+  <p>Copy this JSON to share your pipeline with Claude.</p>
+  <textarea id="exportText" readonly></textarea>
+  <button class="copy-btn" onclick="copyExport()">Copy to clipboard</button>
+</div>
+
+<div class="form-wrap" id="formWrap">
+  <div class="form-title" id="formTitle">Add new role</div>
+  <div class="form-grid2">
+    <div class="field"><label>Company</label><input id="f-company" placeholder="Company name"></div>
+    <div class="field"><label>Date applied</label><input id="f-date" type="date"></div>
+  </div>
+  <div class="field field-mb"><label>Role title</label><input id="f-role" placeholder="e.g. Senior TPM, Corporate Engineering"></div>
+  <div class="form-grid3">
+    <div class="field">
+      <label>Method</label>
+      <select id="f-method">
+        <option>Greenhouse</option><option>LinkedIn</option><option>Jack &amp; Jill</option><option>Direct</option><option>Other</option>
+      </select>
+    </div>
+    <div class="field"><label>Comp range</label><input id="f-comp" placeholder="$150K–$175K"></div>
+    <div class="field">
+      <label>Status</label>
+      <select id="f-status">
+        <option>Active</option><option>Interviewing</option><option>Stale</option><option>Rejected</option><option>Archived</option>
+      </select>
+    </div>
+  </div>
+  <div class="field field-mb"><label>Next action / notes</label><textarea id="f-notes" placeholder="e.g. Recruiter screen May 7 at 2pm CT"></textarea></div>
+  <div class="ides-row"><input type="checkbox" id="f-ides"><label for="f-ides">Logged on IDES sheet</label></div>
+  <div class="form-actions">
+    <button class="cancel-btn" onclick="closeForm()">Cancel</button>
+    <button class="submit-btn" id="submitBtn" onclick="handleSubmit()">Add to pipeline</button>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:22%">Company / role</th>
+        <th style="width:8%" class="sortable" id="th-dateApplied" onclick="setSort('dateApplied')">Applied<span class="sort-arrow" id="arr-dateApplied"></span></th>
+        <th style="width:9%">Method</th>
+        <th style="width:11%">Comp</th>
+        <th style="width:11%" class="sortable" id="th-status" onclick="setSort('status')">Status<span class="sort-arrow" id="arr-status"></span></th>
+        <th style="width:8%" class="sortable" id="th-statusDate" onclick="setSort('statusDate')">As of<span class="sort-arrow" id="arr-statusDate"></span></th>
+        <th style="width:22%">Next action / notes</th>
+        <th style="width:5%;text-align:center">IDES</th>
+        <th style="width:4%"></th>
+      </tr>
+    </thead>
+    <tbody id="tbody"><tr><td colspan="9" style="text-align:center;color:#555;padding:40px;font-size:11px">Loading pipeline...</td></tr></tbody>
+  </table>
+</div>
+
+<footer>
+  <span>Auto-stale: 30 days · Auto-archive: 60 days</span>
+  <span id="footerStats"></span>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const SEED = [
+  {id:'g1',company:'GofundMe',role:'Staff Technical Program Manager, Security',dateApplied:'2026-05-15',method:'Greenhouse',compRange:'$150K-$225K',status:'Active',statusDate:'2026-05-09',nextAction:'Claude found this listing. Can also be seen on LinkedIn!',idesLogged:true},
+  {id:'g2',company:'Givzey',role:'Project Manager',dateApplied:'2026-05-14',method:'Jack & Jill',compRange:'$140K-$185K',status:'Active',statusDate:'2026-05-09',nextAction:'',idesLogged:true},
+  {id:'g3',company:'Cengage',role:'AI Enablement Operations Manager',dateApplied:'2026-05-13',method:'Jack & Jill',compRange:'$120K-$150K',status:'Active',statusDate:'2026-05-09',nextAction:'Applied via Workday directly on Cengage site',idesLogged:true},
+  {id:'g4',company:'M-Files',role:'Program Manager, Microsoft Strategic Partnership (Remote, US)',dateApplied:'2026-05-13',method:'LinkedIn',compRange:'$175K-$210K',status:'Active',statusDate:'2026-05-09',nextAction:'Submitted via "Quick Apply" on LinkedIn. Email confirmation from Workable.',idesLogged:true},
+  {id:'g5',company:'Cribl',role:'Senior Remote Operations Manager, AI Strategy',dateApplied:'2026-05-12',method:'Jack & Jill',compRange:'$170K-$225K',status:'Rejected',statusDate:'2026-05-15',nextAction:'Applied via Greenhouse. Received Rejection email on 5/15/26.',idesLogged:true},
+  {id:'s1',company:'Anthropic',role:'TPM, Consumer Engineering',dateApplied:'2026-03-20',method:'Direct',compRange:'$290K\u2014$365K',status:'Stale',statusDate:'2026-05-05',nextAction:'Faraz Tariq internal flag queued \u2014 let it breathe',idesLogged:true},
+  {id:'s2',company:'Stripe',role:'TPM, People Solutions',dateApplied:'2026-03-15',method:'Direct',compRange:'$180k-$250k',status:'Archived',statusDate:'2026-05-15',nextAction:'Hold pending response; separate from Stripe Internal Systems',idesLogged:true},
+  {id:'s3',company:'Akido',role:'Sr. IT PM',dateApplied:'2026-03-15',method:'Greenhouse',compRange:'$115K\u2014$135K',status:'Archived',statusDate:'2026-05-15',nextAction:'',idesLogged:true},
+  {id:'s4',company:'Axios',role:'AI Enablement Lead',dateApplied:'2026-04-01',method:'Direct',compRange:'$130K-$165K',status:'Rejected',statusDate:'2026-05-05',nextAction:'Cox Enterprises parent \u2014 caution logged',idesLogged:true},
+  {id:'s5',company:'Figma',role:'Operations Program Manager',dateApplied:'2026-04-03',method:'LinkedIn',compRange:'$127K\u2014$183K',status:'Stale',statusDate:'2026-05-05',nextAction:'',idesLogged:true},
+  {id:'s6',company:'Oura',role:'Sr. IT PM, Financial Technology',dateApplied:'2026-04-16',method:'Greenhouse',compRange:'Undisclosed',status:'Rejected',statusDate:'2026-05-05',nextAction:'Lia outreach re: internal contacts',idesLogged:true},
+  {id:'s7',company:'Vanta',role:'TPM, Corporate Engineering',dateApplied:'2026-04-03',method:'Greenhouse',compRange:'$130K-$165K',status:'Rejected',statusDate:'2026-05-05',nextAction:'Timing rejection. Johan connection intact \u2014 monitor.',idesLogged:true},
+  {id:'s8',company:'HealthEdge',role:'Senior TPM',dateApplied:'2026-03-29',method:'Direct',compRange:'$160K\u2013$175K',status:'Rejected',statusDate:'2026-04-15',nextAction:'Do not reapply. 60-day watchlist.',idesLogged:true},
+  {id:'s9',company:'Lucid Software',role:'Sr. PM, AI',dateApplied:'2026-03-25',method:'Direct',compRange:'$190K\u2013$250K',status:'Rejected',statusDate:'2026-05-06',nextAction:'Same-day ATS rejection. Circle back.',idesLogged:true},
+  {id:'1778013503072',company:'StitchFix',role:'Program Manager, Styling Enablement',dateApplied:'2026-05-05',method:'LinkedIn',compRange:'$96K\u2014$160K',status:'Active',statusDate:'2026-05-05',nextAction:'',idesLogged:true},
+  {id:'1778013869707',company:'Zillow',role:'Principal Technical Program Manager',dateApplied:'2026-04-04',method:'LinkedIn',compRange:'$169K-$270K',status:'Stale',statusDate:'2026-05-05',nextAction:'',idesLogged:true},
+  {id:'1778014071828',company:'Proofpoint',role:'AI Program Manager & Developer',dateApplied:'2026-05-04',method:'LinkedIn',compRange:'$36,200-$199,760',status:'Active',statusDate:'2026-05-05',nextAction:'',idesLogged:true},
+  {id:'1778014376962',company:'Headspace',role:'Sr. Manager, AI Enablement',dateApplied:'2026-04-11',method:'Greenhouse',compRange:'$118,800-$215K',status:'Stale',statusDate:'2026-05-15',nextAction:'',idesLogged:true},
+  {id:'1778014698501',company:'Dragos',role:'Senior AI Enablement Analyst',dateApplied:'2026-04-11',method:'Greenhouse',compRange:'$160K',status:'Rejected',statusDate:'2026-05-05',nextAction:'',idesLogged:true},
+  {id:'1778014830711',company:'Attentive',role:'Principal Technical Program Manager',dateApplied:'2026-05-03',method:'Jack & Jill',compRange:'$152K-$210K',status:'Active',statusDate:'2026-05-09',nextAction:'',idesLogged:true},
+  {id:'1778015075444',company:'VitalSource',role:'AI Enablement Lead',dateApplied:'2026-04-23',method:'Jack & Jill',compRange:'$120K-$147K',status:'Active',statusDate:'2026-05-09',nextAction:'app.jobinvite.com to check application status',idesLogged:true},
+  {id:'1778074961174',company:'Curriculum Associates',role:'Senior AI Enablement Specialist',dateApplied:'2026-05-06',method:'Jack & Jill',compRange:'$93,250-$166,250',status:'Active',statusDate:'2026-05-09',nextAction:'https://curriculumassociates.wd5.myworkdayjobs.com/en-US/External/userHome',idesLogged:true},
+  {id:'1778105700114',company:'Airbnb',role:'Staff Technical Program Manager, Community Support Engineering',dateApplied:'2026-05-07',method:'Greenhouse',compRange:'$194K\u2014$242K',status:'Rejected',statusDate:'2026-05-09',nextAction:'Applied via Greenhouse. Received rejection email 5/14/26.',idesLogged:true},
+  {id:'1778153078123',company:'DP Professionals',role:'Contractor: Asana Product Administrator',dateApplied:'2026-03-06',method:'LinkedIn',compRange:'$95/Hour',status:'Rejected',statusDate:'2026-05-07',nextAction:'Staffing Agency: Client is KKR & Co., Inc.',idesLogged:true},
+  {id:'1778153170726',company:'AgileN2N',role:'Contractor: Asana Product Consultant',dateApplied:'2026-04-15',method:'LinkedIn',compRange:'$85-$100/Hour',status:'Stale',statusDate:'2026-05-07',nextAction:'Staffing Agency: Client is Loyola University. Sent follow-up/close-out email on 5/7/26.',idesLogged:true},
+  {id:'1778170443730',company:'Payscale',role:'Senior Program Manager',dateApplied:'2026-05-07',method:'Jack & Jill',compRange:'$111,120\u2013$166,680',status:'Active',statusDate:'2026-05-07',nextAction:'',idesLogged:true},
+  {id:'1778174572420',company:'Accurate Background',role:'AI Program Manager',dateApplied:'2026-05-07',method:'Jack & Jill',compRange:'$121,500-$160K',status:'Active',statusDate:'2026-05-09',nextAction:'',idesLogged:true},
+  {id:'1778518458699',company:'Wikimedia Foundation',role:'Lead Technical Program Manager',dateApplied:'2026-05-11',method:'LinkedIn',compRange:'$126,234-$192,381',status:'Active',statusDate:'2026-05-09',nextAction:'Applied via Greenhouse.',idesLogged:true},
+];
+
+const TODAY = new Date().toISOString().slice(0,10);
+const STATUSES = ['Active','Interviewing','Stale','Rejected','Archived'];
+const LS_KEY  = 'bbw-pipeline-config';
+const LS_CACHE = 'bbw-pipeline-cache';
+
+let entries = [];
+let filter = 'All';
+let editId = null;
+let sortCol = 'dateApplied';
+let sortDir = 'desc';
+let apiKey = '';
+let binId  = '';
+
+function ago(d){ return Math.floor((Date.now()-new Date(d))/864e5); }
+function fmt(d){ if(!d) return '\u2014'; const[y,m,day]=d.split('-'); return `${m}/${day}/${y.slice(2)}`; }
+
+function setSyncStatus(state, label){
+  document.getElementById('syncDot').className = 'sync-dot' + (state ? ' '+state : '');
+  document.getElementById('syncLabel').textContent = label;
+}
+
+function showToast(msg, isError){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast' + (isError ? ' error' : '');
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+// JSONBin API helpers
+async function jbRead(){
+  const r = await fetch(`https://api.jsonbin.io/v3/b/${binId}/latest`, {
+    headers: { 'X-Master-Key': apiKey }
+  });
+  if (!r.ok) throw new Error('read failed');
+  const j = await r.json();
+  return j.record;
+}
+
+async function jbWrite(data){
+  const r = await fetch(`https://api.jsonbin.io/v3/b/${binId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Master-Key': apiKey },
+    body: JSON.stringify(data)
+  });
+  if (!r.ok) throw new Error('write failed');
+}
+
+async function load(){
+  const cfg = JSON.parse(localStorage.getItem(LS_KEY)||'{}');
+  apiKey = cfg.apiKey || '';
+  binId  = cfg.binId  || '';
+
+  if (!apiKey || !binId){
+    document.getElementById('setupScreen').classList.add('open');
+    setSyncStatus('', 'Not connected');
+    return;
+  }
+
+  setSyncStatus('saving', 'Loading from cloud...');
+  try {
+    const data = await jbRead();
+    entries = Array.isArray(data) && data.length ? data : JSON.parse(JSON.stringify(SEED));
+    localStorage.setItem(LS_CACHE, JSON.stringify(entries));
+    setSyncStatus('synced', '\u2601 Synced \u2014 ' + new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+    autoUpdate();
+    render();
+  } catch(e){
+    // Fall back to local cache
+    const cached = localStorage.getItem(LS_CACHE);
+    entries = cached ? JSON.parse(cached) : JSON.parse(JSON.stringify(SEED));
+    setSyncStatus('error', '\u26a0 Offline \u2014 showing cached data');
+    autoUpdate();
+    render();
+  }
+}
+
+async function persist(){
+  setSyncStatus('saving', 'Saving...');
+  localStorage.setItem(LS_CACHE, JSON.stringify(entries));
+  try {
+    await jbWrite(entries);
+    setSyncStatus('synced', '\u2601 Synced \u2014 ' + new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+    showToast('\u2713 Saved & synced', false);
+  } catch(e){
+    setSyncStatus('error', '\u26a0 Sync failed \u2014 saved locally');
+    showToast('\u26a0 Sync failed', true);
+  }
+}
+
+async function saveConfig(){
+  const key = document.getElementById('setupKey').value.trim();
+  const bin = document.getElementById('setupBin').value.trim();
+  const err = document.getElementById('setupError');
+  err.style.display = 'none';
+  if (!key || !bin){ err.textContent = 'Both fields are required.'; err.style.display = 'block'; return; }
+
+  setSyncStatus('saving', 'Connecting...');
+  try {
+    const r = await fetch(`https://api.jsonbin.io/v3/b/${bin}/latest`, {
+      headers: { 'X-Master-Key': key }
+    });
+    if (!r.ok) throw new Error();
+    const j = await r.json();
+    localStorage.setItem(LS_KEY, JSON.stringify({apiKey: key, binId: bin}));
+    apiKey = key; binId = bin;
+    document.getElementById('setupScreen').classList.remove('open');
+    const data = j.record;
+    entries = Array.isArray(data) && data.length ? data : JSON.parse(JSON.stringify(SEED));
+    // If bin is empty, seed it
+    if (!Array.isArray(data) || !data.length) await jbWrite(entries);
+    localStorage.setItem(LS_CACHE, JSON.stringify(entries));
+    setSyncStatus('synced', '\u2601 Synced across devices');
+    autoUpdate();
+    render();
+  } catch(e){
+    err.textContent = 'Could not connect. Check your Key and Bin ID and try again.';
+    err.style.display = 'block';
+    setSyncStatus('error', 'Connection failed');
+  }
+}
+
+function showSetup(){
+  const cfg = JSON.parse(localStorage.getItem(LS_KEY)||'{}');
+  document.getElementById('setupKey').value = cfg.apiKey || '';
+  document.getElementById('setupBin').value = cfg.binId  || '';
+  document.getElementById('setupError').style.display = 'none';
+  document.getElementById('setupScreen').classList.add('open');
+}
+
+function autoUpdate(){
+  let changed = false;
+  entries = entries.map(e => {
+    if (e.status !== 'Active' && e.status !== 'Stale') return e;
+    const d = ago(e.dateApplied);
+    if (d >= 60){ changed = true; return {...e, status:'Archived', statusDate:TODAY}; }
+    if (d >= 30 && e.status === 'Active'){ changed = true; return {...e, status:'Stale', statusDate:TODAY}; }
+    return e;
+  });
+  if (changed) persist();
+}
+
+function renderFilters(){
+  const counts = Object.fromEntries(STATUSES.map(s=>[s, entries.filter(e=>e.status===s).length]));
+  document.getElementById('filters').innerHTML = ['All',...STATUSES].map(s=>{
+    const c = s==='All' ? entries.length : (counts[s]||0);
+    return `<button class="filter-btn${filter===s?' active':''}" onclick="setFilter('${s}')">${s}<span class="badge">${c}</span></button>`;
+  }).join('');
+}
+
+function renderTable(){
+  const filtered = filter==='All' ? entries : entries.filter(e=>e.status===filter);
+  const visible = getSorted(filtered);
+  const tbody = document.getElementById('tbody');
+  if (!visible.length){ tbody.innerHTML=`<tr><td colspan="9" class="empty">No entries in this view.</td></tr>`; return; }
+  tbody.innerHTML = visible.map(e=>{
+    const d = ago(e.dateApplied);
+    const noteDisplay = e.nextAction
+      ? e.nextAction.replace(/https?:\/\/\S+/g, url=>`<a href="${url}" target="_blank" style="color:var(--accent);word-break:break-all">${url}</a>`)
+      : '\u2014';
+    return `<tr>
+      <td><div class="co">${e.company}</div><div class="role">${e.role}</div><div class="days">${d}d in pipeline</div></td>
+      <td class="dt">${fmt(e.dateApplied)}</td>
+      <td class="dt" style="font-size:10px">${e.method}</td>
+      <td class="dt" style="font-size:10px">${e.compRange||'\u2014'}</td>
+      <td><select class="status-sel status-${e.status}" onchange="changeStatus('${e.id}',this.value)">
+        ${STATUSES.map(s=>`<option${s===e.status?' selected':''}>${s}</option>`).join('')}
+      </select></td>
+      <td class="dt">${fmt(e.statusDate)}</td>
+      <td class="notes-cell">${noteDisplay}</td>
+      <td style="text-align:center"><input type="checkbox" class="ides-check"${e.idesLogged?' checked':''} onchange="toggleIdes('${e.id}')"></td>
+      <td><button class="edit-btn" onclick="startEdit('${e.id}')">edit</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderFooter(){
+  const live = entries.filter(e=>e.status==='Active'||e.status==='Interviewing').length;
+  const rej  = entries.filter(e=>e.status==='Rejected').length;
+  const stale= entries.filter(e=>e.status==='Stale').length;
+  document.getElementById('footerStats').textContent = `${live} live · ${rej} rejected · ${stale} stale`;
+}
+
+function render(){ renderFilters(); renderTable(); renderFooter(); updateSortHeaders(); }
+
+function setSort(col){
+  if (sortCol===col){ sortDir=sortDir==='asc'?'desc':'asc'; }
+  else { sortCol=col; sortDir='asc'; }
+  render();
+}
+
+function getSorted(arr){
+  return [...arr].sort((a,b)=>{
+    const av=a[sortCol]||'', bv=b[sortCol]||'';
+    const cmp=av<bv?-1:av>bv?1:0;
+    return sortDir==='asc'?cmp:-cmp;
+  });
+}
+
+function updateSortHeaders(){
+  ['dateApplied','status','statusDate'].forEach(col=>{
+    const th=document.getElementById('th-'+col);
+    const arr=document.getElementById('arr-'+col);
+    if(!th||!arr) return;
+    th.classList.toggle('sort-active',sortCol===col);
+    arr.textContent=sortCol===col?(sortDir==='asc'?' \u25b2':' \u25bc'):'';
+  });
+}
+
+function toggleExport(){
+  const panel=document.getElementById('exportPanel');
+  if (!panel.classList.contains('open')){ document.getElementById('exportText').value=JSON.stringify(entries,null,2); panel.classList.add('open'); }
+  else { panel.classList.remove('open'); }
+}
+
+function copyExport(){
+  const ta=document.getElementById('exportText'); ta.select(); document.execCommand('copy');
+  const btn=document.querySelector('.copy-btn'); btn.textContent='Copied!';
+  setTimeout(()=>btn.textContent='Copy to clipboard',1500);
+}
+
+function setFilter(f){ filter=f; render(); }
+
+function changeStatus(id,val){
+  entries=entries.map(e=>e.id===id?{...e,status:val,statusDate:TODAY}:e);
+  persist(); render();
+}
+
+function toggleIdes(id){
+  entries=entries.map(e=>e.id===id?{...e,idesLogged:!e.idesLogged}:e);
+  persist();
+}
+
+function openForm(){
+  editId=null; resetForm();
+  document.getElementById('formTitle').textContent='Add new role';
+  document.getElementById('submitBtn').textContent='Add to pipeline';
+  document.getElementById('formWrap').classList.add('open');
+}
+
+function closeForm(){ document.getElementById('formWrap').classList.remove('open'); editId=null; }
+
+function resetForm(){
+  ['f-company','f-role','f-comp','f-notes'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('f-date').value=TODAY;
+  document.getElementById('f-method').value='Greenhouse';
+  document.getElementById('f-status').value='Active';
+  document.getElementById('f-ides').checked=false;
+}
+
+function startEdit(id){
+  const e=entries.find(x=>x.id===id); if(!e) return;
+  editId=id;
+  document.getElementById('f-company').value=e.company;
+  document.getElementById('f-role').value=e.role;
+  document.getElementById('f-date').value=e.dateApplied;
+  document.getElementById('f-method').value=e.method;
+  document.getElementById('f-comp').value=e.compRange||'';
+  document.getElementById('f-status').value=e.status;
+  document.getElementById('f-notes').value=e.nextAction||'';
+  document.getElementById('f-ides').checked=e.idesLogged||false;
+  document.getElementById('formTitle').textContent='Edit entry';
+  document.getElementById('submitBtn').textContent='Save changes';
+  document.getElementById('formWrap').classList.add('open');
+  document.getElementById('formWrap').scrollIntoView({behavior:'smooth'});
+}
+
+function handleSubmit(){
+  const company=document.getElementById('f-company').value.trim();
+  const role=document.getElementById('f-role').value.trim();
+  if(!company||!role) return;
+  const entry={
+    id: editId||Date.now().toString(),
+    company, role,
+    dateApplied: document.getElementById('f-date').value||TODAY,
+    method: document.getElementById('f-method').value,
+    compRange: document.getElementById('f-comp').value.trim(),
+    status: document.getElementById('f-status').value,
+    statusDate: TODAY,
+    nextAction: document.getElementById('f-notes').value.trim(),
+    idesLogged: document.getElementById('f-ides').checked,
+  };
+  if(editId){ entries=entries.map(e=>e.id===editId?entry:e); }
+  else { entries=[...entries,entry]; }
+  persist(); closeForm(); render();
+}
+
+load();
+</script>
+</body>
+</html>
