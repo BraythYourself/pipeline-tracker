@@ -392,8 +392,8 @@ function renderTable(){
     const long=e.nextAction&&e.nextAction.length>80;
     const html=e.nextAction?e.nextAction.replace(/https?:\/\/\S+/g,u=>`<a href="${u}" target="_blank" style="color:var(--accent);word-break:break-all">${u}</a>`):'\u2014';
     const noteCell=e.nextAction
-      ?`<div class="notes-cell${isExp?' expanded':''}" onclick="toggleNote('${e.id}')"><div class="notes-preview">${html}</div>${long?`<div class="expand-hint">${isExp?'collapse \u25b4':'expand \u25be'}</div>`:''}</div>`
-      :`<div class="notes-cell">\u2014</div>`;
+      ?`<td><div class="notes-cell${isExp?' expanded':''}" onclick="toggleNote('${e.id}')"><div class="notes-preview">${html}</div>${long?`<div class="expand-hint">${isExp?'collapse \u25b4':'expand \u25be'}</div>`:''}</div></td>`
+      :`<td><div class="notes-cell">\u2014</div></td>`;
     return`<tr>
       <td><div class="co">${e.company}</div><div class="role">${e.role}</div><div class="days">${d}d in pipeline</div></td>
       <td class="dt">${fmt(e.dateApplied)}</td>
