@@ -68,14 +68,6 @@
   .add-btn { background: var(--accent); color: #0c0c0c; border: none; padding: 6px 15px; font-family: var(--sans); font-weight: 700; font-size: 12px; cursor: pointer; border-radius: 3px; }
   .add-btn:hover { background: #f5b94a; }
 
-  /* EXPORT */
-  .export-panel { margin: 0 24px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 14px; display: none; }
-  .export-panel.open { display: block; }
-  .export-panel p { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
-  .export-panel textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--muted); padding: 8px; font-family: var(--font); font-size: 10px; border-radius: 3px; height: 100px; resize: vertical; }
-  .copy-btn { margin-top: 8px; background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 5px 12px; font-family: var(--sans); font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 3px; }
-  .copy-btn:hover { color: var(--text); }
-
   /* FORM */
   .form-wrap { margin: 0 24px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 18px; display: none; }
   .form-wrap.open { display: block; }
@@ -185,15 +177,9 @@
   <div class="filters" id="filters"></div>
   <div class="toolbar-right">
     <button class="settings-btn" onclick="showSetup()">&#9881; Settings</button>
-    <button class="export-btn" onclick="toggleExport()">Export JSON</button>
+    <button class="export-btn" onclick="exportData()">Export JSON</button>
     <button class="add-btn" onclick="openForm()">+ Add role</button>
   </div>
-</div>
-
-<div class="export-panel" id="exportPanel">
-  <p>Copy this JSON to share your pipeline with Claude.</p>
-  <textarea id="exportText" readonly></textarea>
-  <button class="copy-btn" onclick="copyExport()">Copy to clipboard</button>
 </div>
 
 <div class="form-wrap" id="formWrap">
@@ -422,8 +408,8 @@ function setSort(col){if(sortCol===col){sortDir=sortDir==='asc'?'desc':'asc';}el
 function getSorted(arr){return[...arr].sort((a,b)=>{const av=a[sortCol]||'',bv=b[sortCol]||'';const c=av<bv?-1:av>bv?1:0;return sortDir==='asc'?c:-c;});}
 function updateSortHeaders(){['dateApplied','status','statusDate'].forEach(col=>{const th=document.getElementById('th-'+col);const arr=document.getElementById('arr-'+col);if(!th||!arr)return;th.classList.toggle('sort-active',sortCol===col);arr.textContent=sortCol===col?(sortDir==='asc'?' \u25b2':' \u25bc'):'';});}
 
-function toggleExport(){const p=document.getElementById('exportPanel');if(!p.classList.contains('open')){document.getElementById('exportText').value=JSON.stringify(entries,null,2);p.classList.add('open');}else p.classList.remove('open');}
-function copyExport(){const ta=document.getElementById('exportText');ta.select();document.execCommand('copy');const b=document.querySelector('.copy-btn');b.textContent='Copied!';setTimeout(()=>b.textContent='Copy to clipboard',1500);}
+function exportData(){const blob=new Blob([JSON.stringify(entries,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pipeline_tracker.json';a.click();URL.revokeObjectURL(url);showToast('\u2713 pipeline_tracker.json downloaded',false);}
+
 function setFilter(f){filter=f;render();}
 
 function changeStatus(id,val){
