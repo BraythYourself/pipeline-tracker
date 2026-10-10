@@ -14,6 +14,9 @@
     --stale-bg: #2a1d00; --stale-fg: #fbb13c;
     --rejected-bg: #2a0f0f; --rejected-fg: #f87171;
     --archived-bg: #1e1e1e; --archived-fg: #6b7280;
+    --offer-bg: #241a3d; --offer-fg: #c084fc;
+    --accepted-bg: #e8a838; --accepted-fg: #161616;
+    --withdrawn-bg: #21232b; --withdrawn-fg: #9aa4b2;
     --font: 'IBM Plex Mono', 'Fira Mono', monospace;
     --sans: 'IBM Plex Sans', system-ui, sans-serif;
   }
@@ -68,6 +71,14 @@
   .add-btn { background: var(--accent); color: #0c0c0c; border: none; padding: 6px 15px; font-family: var(--sans); font-weight: 700; font-size: 12px; cursor: pointer; border-radius: 3px; }
   .add-btn:hover { background: #f5b94a; }
 
+  /* EXPORT */
+  .export-panel { margin: 0 24px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 14px; display: none; }
+  .export-panel.open { display: block; }
+  .export-panel p { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+  .export-panel textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--muted); padding: 8px; font-family: var(--font); font-size: 10px; border-radius: 3px; height: 100px; resize: vertical; }
+  .copy-btn { margin-top: 8px; background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 5px 12px; font-family: var(--sans); font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 3px; }
+  .copy-btn:hover { color: var(--text); }
+
   /* FORM */
   .form-wrap { margin: 0 24px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 18px; display: none; }
   .form-wrap.open { display: block; }
@@ -113,6 +124,9 @@
   .status-Stale        { background: var(--stale-bg);     color: var(--stale-fg); }
   .status-Rejected     { background: var(--rejected-bg);  color: var(--rejected-fg); }
   .status-Archived     { background: var(--archived-bg);  color: var(--archived-fg); }
+  .status-Offer        { background: var(--offer-bg);     color: var(--offer-fg); }
+  .status-Accepted     { background: var(--accepted-bg);  color: var(--accepted-fg); font-weight: 700; }
+  .status-Withdrawn    { background: var(--withdrawn-bg); color: var(--withdrawn-fg); }
 
   .ides-check { cursor: pointer; width: 13px; height: 13px; accent-color: var(--accent); }
   .edit-btn { background: transparent; border: 1px solid var(--border); color: var(--faint); padding: 3px 7px; font-family: var(--font); font-size: 10px; cursor: pointer; border-radius: 2px; }
@@ -177,9 +191,15 @@
   <div class="filters" id="filters"></div>
   <div class="toolbar-right">
     <button class="settings-btn" onclick="showSetup()">&#9881; Settings</button>
-    <button class="export-btn" onclick="exportData()">Export JSON</button>
+    <button class="export-btn" onclick="toggleExport()">Export JSON</button>
     <button class="add-btn" onclick="openForm()">+ Add role</button>
   </div>
+</div>
+
+<div class="export-panel" id="exportPanel">
+  <p>Copy this JSON to share your pipeline with Claude.</p>
+  <textarea id="exportText" readonly></textarea>
+  <button class="copy-btn" onclick="copyExport()">Copy to clipboard</button>
 </div>
 
 <div class="form-wrap" id="formWrap">
@@ -200,12 +220,11 @@
     <div class="field">
       <label>Status</label>
       <select id="f-status">
-        <option>Active</option><option>Interviewing</option><option>Stale</option><option>Rejected</option><option>Archived</option>
+        <option>Active</option><option>Interviewing</option><option>Offer</option><option>Accepted</option><option>Withdrawn</option><option>Stale</option><option>Rejected</option><option>Archived</option>
       </select>
     </div>
   </div>
   <div class="field field-mb"><label>Next action / notes</label><textarea id="f-notes" placeholder="e.g. Recruiter screen May 7 at 2pm CT"></textarea></div>
-  <div class="ides-row"><input type="checkbox" id="f-ides"><label for="f-ides">Logged on IDES sheet</label></div>
   <div class="form-actions">
     <button class="cancel-btn" onclick="closeForm()">Cancel</button>
     <button class="submit-btn" id="submitBtn" onclick="handleSubmit()">Add to pipeline</button>
@@ -222,17 +241,16 @@
         <th style="width:11%">Comp</th>
         <th style="width:11%" class="sortable" id="th-status" onclick="setSort('status')">Status<span class="sort-arrow" id="arr-status"></span></th>
         <th style="width:8%" class="sortable" id="th-statusDate" onclick="setSort('statusDate')">As of<span class="sort-arrow" id="arr-statusDate"></span></th>
-        <th style="width:22%">Next action / notes</th>
-        <th style="width:5%;text-align:center">IDES</th>
+        <th style="width:27%">Next action / notes</th>
         <th style="width:4%"></th>
       </tr>
     </thead>
-    <tbody id="tbody"><tr><td colspan="9" style="text-align:center;color:#555;padding:40px;font-size:11px">Loading pipeline...</td></tr></tbody>
+    <tbody id="tbody"><tr><td colspan="8" style="text-align:center;color:#555;padding:40px;font-size:11px">Loading pipeline...</td></tr></tbody>
   </table>
 </div>
 
 <footer>
-  <span>Auto-stale: 30 days · Auto-archive: 60 days · Click notes to expand</span>
+  <span>Auto-stale: 30 days since last activity · Auto-archive: 30 days after that · Interviewing / Offer / Accepted / Withdrawn never decay · Click notes to expand</span>
   <span id="footerStats"></span>
 </footer>
 <div class="toast" id="toast"></div>
@@ -240,11 +258,15 @@
 <script>
 const SEED=[{id:'g1',company:'GofundMe',role:'Staff Technical Program Manager, Security',dateApplied:'2026-05-15',method:'Greenhouse',compRange:'$150K-$225K',status:'Active',statusDate:'2026-05-09',nextAction:'Claude found this listing. Can also be seen on LinkedIn!',idesLogged:true},{id:'g2',company:'Givzey',role:'Project Manager',dateApplied:'2026-05-14',method:'Jack & Jill',compRange:'$140K-$185K',status:'Active',statusDate:'2026-05-09',nextAction:'',idesLogged:true},{id:'g3',company:'Cengage',role:'AI Enablement Operations Manager',dateApplied:'2026-05-13',method:'Jack & Jill',compRange:'$120K-$150K',status:'Active',statusDate:'2026-05-09',nextAction:'Applied via Workday directly on Cengage site',idesLogged:true},{id:'g4',company:'M-Files',role:'Program Manager, Microsoft Strategic Partnership (Remote, US)',dateApplied:'2026-05-13',method:'LinkedIn',compRange:'$175K-$210K',status:'Active',statusDate:'2026-05-09',nextAction:'Submitted via "Quick Apply" on LinkedIn. Email confirmation from Workable.',idesLogged:true},{id:'g5',company:'Cribl',role:'Senior Remote Operations Manager, AI Strategy',dateApplied:'2026-05-12',method:'Jack & Jill',compRange:'$170K-$225K',status:'Rejected',statusDate:'2026-05-15',nextAction:'Applied via Greenhouse. Received Rejection email on 5/15/26.',idesLogged:true},{id:'s1',company:'Anthropic',role:'TPM, Consumer Engineering',dateApplied:'2026-03-20',method:'Direct',compRange:'$290K\u2014$365K',status:'Stale',statusDate:'2026-05-05',nextAction:'Faraz Tariq internal flag queued \u2014 let it breathe',idesLogged:true},{id:'s2',company:'Stripe',role:'TPM, People Solutions',dateApplied:'2026-03-15',method:'Direct',compRange:'$180k-$250k',status:'Archived',statusDate:'2026-05-15',nextAction:'Hold pending response; separate from Stripe Internal Systems',idesLogged:true},{id:'s3',company:'Akido',role:'Sr. IT PM',dateApplied:'2026-03-15',method:'Greenhouse',compRange:'$115K\u2014$135K',status:'Archived',statusDate:'2026-05-15',nextAction:'',idesLogged:true},{id:'s4',company:'Axios',role:'AI Enablement Lead',dateApplied:'2026-04-01',method:'Direct',compRange:'$130K-$165K',status:'Rejected',statusDate:'2026-05-05',nextAction:'Cox Enterprises parent \u2014 caution logged',idesLogged:true},{id:'s5',company:'Figma',role:'Operations Program Manager',dateApplied:'2026-04-03',method:'LinkedIn',compRange:'$127K\u2014$183K',status:'Stale',statusDate:'2026-05-05',nextAction:'',idesLogged:true},{id:'s6',company:'Oura',role:'Sr. IT PM, Financial Technology',dateApplied:'2026-04-16',method:'Greenhouse',compRange:'Undisclosed',status:'Rejected',statusDate:'2026-05-05',nextAction:'Lia outreach re: internal contacts',idesLogged:true},{id:'s7',company:'Vanta',role:'TPM, Corporate Engineering',dateApplied:'2026-04-03',method:'Greenhouse',compRange:'$130K-$165K',status:'Rejected',statusDate:'2026-05-05',nextAction:'Timing rejection. Johan connection intact \u2014 monitor.',idesLogged:true},{id:'s8',company:'HealthEdge',role:'Senior TPM',dateApplied:'2026-03-29',method:'Direct',compRange:'$160K\u2013$175K',status:'Rejected',statusDate:'2026-04-15',nextAction:'Do not reapply. 60-day watchlist.',idesLogged:true},{id:'s9',company:'Lucid Software',role:'Sr. PM, AI',dateApplied:'2026-03-25',method:'Direct',compRange:'$190K\u2013$250K',status:'Rejected',statusDate:'2026-05-06',nextAction:'Same-day ATS rejection. Circle back.',idesLogged:true},{id:'1778013503072',company:'StitchFix',role:'Program Manager, Styling Enablement',dateApplied:'2026-05-05',method:'LinkedIn',compRange:'$96K\u2014$160K',status:'Active',statusDate:'2026-05-05',nextAction:'',idesLogged:true},{id:'1778013869707',company:'Zillow',role:'Principal Technical Program Manager',dateApplied:'2026-04-04',method:'LinkedIn',compRange:'$169K-$270K',status:'Stale',statusDate:'2026-05-05',nextAction:'',idesLogged:true},{id:'1778014071828',company:'Proofpoint',role:'AI Program Manager & Developer',dateApplied:'2026-05-04',method:'LinkedIn',compRange:'$36,200-$199,760',status:'Active',statusDate:'2026-05-05',nextAction:'',idesLogged:true},{id:'1778014376962',company:'Headspace',role:'Sr. Manager, AI Enablement',dateApplied:'2026-04-11',method:'Greenhouse',compRange:'$118,800-$215K',status:'Stale',statusDate:'2026-05-15',nextAction:'',idesLogged:true},{id:'1778014698501',company:'Dragos',role:'Senior AI Enablement Analyst',dateApplied:'2026-04-11',method:'Greenhouse',compRange:'$160K',status:'Rejected',statusDate:'2026-05-05',nextAction:'',idesLogged:true},{id:'1778014830711',company:'Attentive',role:'Principal Technical Program Manager',dateApplied:'2026-05-03',method:'Jack & Jill',compRange:'$152K-$210K',status:'Active',statusDate:'2026-05-09',nextAction:'',idesLogged:true},{id:'1778015075444',company:'VitalSource',role:'AI Enablement Lead',dateApplied:'2026-04-23',method:'Jack & Jill',compRange:'$120K-$147K',status:'Active',statusDate:'2026-05-09',nextAction:'app.jobinvite.com to check application status',idesLogged:true},{id:'1778074961174',company:'Curriculum Associates',role:'Senior AI Enablement Specialist',dateApplied:'2026-05-06',method:'Jack & Jill',compRange:'$93,250-$166,250',status:'Active',statusDate:'2026-05-09',nextAction:'https://curriculumassociates.wd5.myworkdayjobs.com/en-US/External/userHome',idesLogged:true},{id:'1778105700114',company:'Airbnb',role:'Staff Technical Program Manager, Community Support Engineering',dateApplied:'2026-05-07',method:'Greenhouse',compRange:'$194K\u2014$242K',status:'Rejected',statusDate:'2026-05-09',nextAction:'Applied via Greenhouse. Received rejection email 5/14/26.',idesLogged:true},{id:'1778153078123',company:'DP Professionals',role:'Contractor: Asana Product Administrator',dateApplied:'2026-03-06',method:'LinkedIn',compRange:'$95/Hour',status:'Rejected',statusDate:'2026-05-07',nextAction:'Staffing Agency: Client is KKR & Co., Inc.',idesLogged:true},{id:'1778153170726',company:'AgileN2N',role:'Contractor: Asana Product Consultant',dateApplied:'2026-04-15',method:'LinkedIn',compRange:'$85-$100/Hour',status:'Stale',statusDate:'2026-05-07',nextAction:'Staffing Agency: Client is Loyola University. Sent follow-up/close-out email on 5/7/26.',idesLogged:true},{id:'1778170443730',company:'Payscale',role:'Senior Program Manager',dateApplied:'2026-05-07',method:'Jack & Jill',compRange:'$111,120\u2013$166,680',status:'Active',statusDate:'2026-05-07',nextAction:'',idesLogged:true},{id:'1778174572420',company:'Accurate Background',role:'AI Program Manager',dateApplied:'2026-05-07',method:'Jack & Jill',compRange:'$121,500-$160K',status:'Active',statusDate:'2026-05-09',nextAction:'',idesLogged:true},{id:'1778518458699',company:'Wikimedia Foundation',role:'Lead Technical Program Manager',dateApplied:'2026-05-11',method:'LinkedIn',compRange:'$126,234-$192,381',status:'Active',statusDate:'2026-05-09',nextAction:'Applied via Greenhouse.',idesLogged:true}];
 
-const TODAY=new Date().toISOString().slice(0,10);
-const STATUSES=['Active','Interviewing','Stale','Rejected','Archived'];
+function TODAY(){const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);}
+const STATUSES=['Active','Interviewing','Offer','Accepted','Withdrawn','Stale','Rejected','Archived'];
+const LIVE_STATUSES=['Active','Interviewing','Offer'];
+const DECAY_STATUSES=['Active','Stale'];
+const CELEBRATE={Interviewing:180,Offer:260,Accepted:{n:500,glitter:450,frames:480}};
 const LS_KEY='bbw-pipeline-config';
 const LS_CACHE='bbw-pipeline-cache';
 let entries=[],filter='All',editId=null,sortCol='dateApplied',sortDir='desc',apiKey='',binId='';
+let SYNC_SAFE=true;
 let expandedRows=new Set();
 
 function ago(d){return Math.floor((Date.now()-new Date(d))/864e5);}
@@ -259,22 +281,46 @@ function showToast(m,e){const t=document.getElementById('toast');t.textContent=m
 const canvas=document.getElementById('confettiCanvas');
 const ctx=canvas.getContext('2d');
 let particles=[],animId=null;
-function fireConfetti(){
+/* cfg is a number (confetti count) or {n, glitter, frames}. Phones get ~60% of the particles. */
+function fireConfetti(cfg){
+  cfg=(cfg&&typeof cfg==='object')?cfg:{n:cfg||180};
+  const scale=window.innerWidth<600?0.6:1;
+  const n=Math.round((cfg.n||180)*scale);
+  const g=Math.round((cfg.glitter||0)*scale);
+  const frames=cfg.frames||240;
   canvas.width=window.innerWidth;canvas.height=window.innerHeight;
   const cols=['#e8a838','#4ade80','#60a5fa','#f87171','#c084fc','#fbb13c','#34d399','#f472b6'];
-  particles=Array.from({length:180},()=>({
+  const gcols=['#ffd166','#f4c542','#fff3b0','#ffffff','#e6e9f0','#c9d1d9'];
+  const confetti=Array.from({length:n},()=>({
     x:Math.random()*canvas.width,y:Math.random()*canvas.height-canvas.height,
     r:Math.random()*6+3,d:Math.random()*160+80,
     color:cols[Math.floor(Math.random()*cols.length)],
     tilt:Math.random()*10-10,ta:0,tai:Math.random()*.07+.05,
     rect:Math.random()>.5
   }));
+  /* glitter starts higher up, so it arrives as a second wave behind the confetti */
+  const glitter=Array.from({length:g},()=>({
+    glitter:true,x:Math.random()*canvas.width,y:-Math.random()*canvas.height*2,
+    r:Math.random()*2+1.2,vy:Math.random()*1.4+0.9,ph:Math.random()*6.28,
+    color:gcols[Math.floor(Math.random()*gcols.length)]
+  }));
+  particles=confetti.concat(glitter);
   if(animId)cancelAnimationFrame(animId);
   let f=0;
   (function draw(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
+    const fade=Math.min(1,(frames-f)/60);
     particles.forEach(p=>{
       ctx.save();ctx.fillStyle=p.color;
+      if(p.glitter){
+        ctx.globalAlpha=fade*(0.3+0.7*Math.abs(Math.sin(f/5+p.ph)));
+        ctx.beginPath();ctx.moveTo(p.x,p.y-p.r*2);ctx.lineTo(p.x+p.r*.7,p.y);ctx.lineTo(p.x,p.y+p.r*2);ctx.lineTo(p.x-p.r*.7,p.y);ctx.closePath();ctx.fill();
+        ctx.restore();
+        p.y+=p.vy;p.x+=Math.sin(f/18+p.ph)*.6;
+        if(p.y>canvas.height+10){p.y=-10;p.x=Math.random()*canvas.width;}
+        return;
+      }
+      ctx.globalAlpha=fade;
       if(p.rect){ctx.translate(p.x,p.y);ctx.rotate(p.tilt*Math.PI/180);ctx.fillRect(-p.r/2,-p.r/2,p.r*2,p.r);}
       else{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,2*Math.PI);ctx.fill();}
       ctx.restore();
@@ -282,7 +328,7 @@ function fireConfetti(){
       if(p.y>canvas.height){p.y=-10;p.x=Math.random()*canvas.width;}
     });
     f++;
-    if(f<240)animId=requestAnimationFrame(draw);
+    if(f<frames)animId=requestAnimationFrame(draw);
     else{ctx.clearRect(0,0,canvas.width,canvas.height);animId=null;}
   })();
 }
@@ -296,13 +342,26 @@ async function load(){
   apiKey=cfg.apiKey||'';binId=cfg.binId||'';
   if(!apiKey||!binId){document.getElementById('setupScreen').classList.add('open');setSyncStatus('','Not connected');return;}
   setSyncStatus('saving','Loading from cloud...');
-  try{const d=await jbRead();entries=Array.isArray(d)&&d.length?d:JSON.parse(JSON.stringify(SEED));localStorage.setItem(LS_CACHE,JSON.stringify(entries));setSyncStatus('synced','\u2601 Synced \u2014 '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));}
-  catch(e){const c=localStorage.getItem(LS_CACHE);entries=c?JSON.parse(c):JSON.parse(JSON.stringify(SEED));setSyncStatus('error','\u26a0 Offline \u2014 showing cached data');}
+  try{
+    const d=await jbRead();
+    if(!Array.isArray(d)||!d.length)throw new Error('empty or malformed record');
+    entries=d;localStorage.setItem(LS_CACHE,JSON.stringify(entries));
+    setSyncStatus('synced','\u2601 Synced \u2014 '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+  }
+  catch(e){
+    SYNC_SAFE=false;
+    const c=localStorage.getItem(LS_CACHE);
+    entries=c?JSON.parse(c):JSON.parse(JSON.stringify(SEED));
+    setSyncStatus('error','\u26a0 Cloud load failed \u2014 local only, sync paused');
+    showToast('\u26a0 Sync paused \u2014 reload once JSONBin is healthy',true);
+  }
   autoUpdate();render();
 }
 
 async function persist(){
-  setSyncStatus('saving','Saving...');localStorage.setItem(LS_CACHE,JSON.stringify(entries));
+  localStorage.setItem(LS_CACHE,JSON.stringify(entries));
+  if(!SYNC_SAFE){setSyncStatus('error','\u26a0 Sync paused \u2014 saved locally only');showToast('\u26a0 Saved locally, not synced',true);return;}
+  setSyncStatus('saving','Saving...');
   try{await jbWrite(entries);setSyncStatus('synced','\u2601 Synced \u2014 '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));showToast('\u2713 Saved & synced',false);}
   catch(e){setSyncStatus('error','\u26a0 Sync failed \u2014 saved locally');showToast('\u26a0 Sync failed',true);}
 }
@@ -334,17 +393,17 @@ function showSetup(){const cfg=JSON.parse(localStorage.getItem(LS_KEY)||'{}');do
 function autoUpdate(){
   let changed=false;
   entries=entries.map(e=>{
-    if(e.status!=='Active'&&e.status!=='Stale')return e;
-    const d=ago(e.dateApplied);
-    if(d>=60){changed=true;return{...e,status:'Archived',statusDate:TODAY};}
-    if(d>=30&&e.status==='Active'){changed=true;return{...e,status:'Stale',statusDate:TODAY};}
-    return e;
+    if(!DECAY_STATUSES.includes(e.status))return e;
+    const d=ago(e.statusDate||e.dateApplied);
+    if(d<30)return e;
+    changed=true;
+    return{...e,status:e.status==='Stale'?'Archived':'Stale',statusDate:TODAY()};
   });
   if(changed)persist();
 }
 
 function renderStats(){
-  const live=entries.filter(e=>e.status==='Active'||e.status==='Interviewing');
+  const live=entries.filter(e=>LIVE_STATUSES.includes(e.status));
   const thisWeek=entries.filter(e=>e.dateApplied>=weekAgo());
   const thisMonth=entries.filter(e=>e.dateApplied>=monthStart());
   const rejected=entries.filter(e=>e.status==='Rejected');
@@ -352,7 +411,7 @@ function renderStats(){
   const rejRate=closed.length?Math.round(rejected.length/closed.length*100):0;
   const avgDays=live.length?Math.round(live.reduce((s,e)=>s+ago(e.dateApplied),0)/live.length):0;
   document.getElementById('statsPanel').innerHTML=`
-    <div class="stat-card highlight"><div class="stat-label">Live</div><div class="stat-value">${live.length}</div><div class="stat-sub">Active + Interviewing</div></div>
+    <div class="stat-card highlight"><div class="stat-label">Live</div><div class="stat-value">${live.length}</div><div class="stat-sub">Active + Interviewing + Offer</div></div>
     <div class="stat-card"><div class="stat-label">This week</div><div class="stat-value">${thisWeek.length}</div><div class="stat-sub">Applied last 7 days</div></div>
     <div class="stat-card"><div class="stat-label">This month</div><div class="stat-value">${thisMonth.length}</div><div class="stat-sub">Applied in ${new Date().toLocaleString('default',{month:'long'})}</div></div>
     <div class="stat-card${rejRate>50?' warn':''}"><div class="stat-label">Rejection rate</div><div class="stat-value">${rejRate}%</div><div class="stat-sub">${rejected.length} of ${closed.length} roles</div></div>
@@ -371,7 +430,7 @@ function renderTable(){
   const filtered=filter==='All'?entries:entries.filter(e=>e.status===filter);
   const visible=getSorted(filtered);
   const tbody=document.getElementById('tbody');
-  if(!visible.length){tbody.innerHTML=`<tr><td colspan="9" class="empty">No entries in this view.</td></tr>`;return;}
+  if(!visible.length){tbody.innerHTML=`<tr><td colspan="8" class="empty">No entries in this view.</td></tr>`;return;}
   tbody.innerHTML=visible.map(e=>{
     const d=ago(e.dateApplied);
     const isExp=expandedRows.has(e.id);
@@ -388,7 +447,6 @@ function renderTable(){
       <td><select class="status-sel status-${e.status}" onchange="changeStatus('${e.id}',this.value)">${STATUSES.map(s=>`<option${s===e.status?' selected':''}>${s}</option>`).join('')}</select></td>
       <td class="dt">${fmt(e.statusDate)}</td>
       ${noteCell}
-      <td style="text-align:center"><input type="checkbox" class="ides-check"${e.idesLogged?' checked':''} onchange="toggleIdes('${e.id}')"></td>
       <td><button class="edit-btn" onclick="startEdit('${e.id}')">edit</button></td>
     </tr>`;
   }).join('');
@@ -397,7 +455,7 @@ function renderTable(){
 function toggleNote(id){if(expandedRows.has(id))expandedRows.delete(id);else expandedRows.add(id);renderTable();}
 
 function renderFooter(){
-  const live=entries.filter(e=>e.status==='Active'||e.status==='Interviewing').length;
+  const live=entries.filter(e=>LIVE_STATUSES.includes(e.status)).length;
   const rej=entries.filter(e=>e.status==='Rejected').length;
   const stale=entries.filter(e=>e.status==='Stale').length;
   document.getElementById('footerStats').textContent=`${live} live · ${rej} rejected · ${stale} stale`;
@@ -408,28 +466,27 @@ function setSort(col){if(sortCol===col){sortDir=sortDir==='asc'?'desc':'asc';}el
 function getSorted(arr){return[...arr].sort((a,b)=>{const av=a[sortCol]||'',bv=b[sortCol]||'';const c=av<bv?-1:av>bv?1:0;return sortDir==='asc'?c:-c;});}
 function updateSortHeaders(){['dateApplied','status','statusDate'].forEach(col=>{const th=document.getElementById('th-'+col);const arr=document.getElementById('arr-'+col);if(!th||!arr)return;th.classList.toggle('sort-active',sortCol===col);arr.textContent=sortCol===col?(sortDir==='asc'?' \u25b2':' \u25bc'):'';});}
 
-function exportData(){const blob=new Blob([JSON.stringify(entries,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pipeline_tracker.json';a.click();URL.revokeObjectURL(url);showToast('\u2713 pipeline_tracker.json downloaded',false);}
-
+function toggleExport(){const p=document.getElementById('exportPanel');if(!p.classList.contains('open')){document.getElementById('exportText').value=JSON.stringify(entries,null,2);p.classList.add('open');}else p.classList.remove('open');}
+function copyExport(){const ta=document.getElementById('exportText');ta.select();document.execCommand('copy');const b=document.querySelector('.copy-btn');b.textContent='Copied!';setTimeout(()=>b.textContent='Copy to clipboard',1500);}
 function setFilter(f){filter=f;render();}
 
 function changeStatus(id,val){
   const prev=entries.find(e=>e.id===id)?.status;
-  entries=entries.map(e=>e.id===id?{...e,status:val,statusDate:TODAY}:e);
-  if(val==='Interviewing'&&prev!=='Interviewing')fireConfetti();
+  entries=entries.map(e=>e.id===id?{...e,status:val,statusDate:TODAY()}:e);
+  if(CELEBRATE[val]&&prev!==val)fireConfetti(CELEBRATE[val]);
   persist();render();
 }
-function toggleIdes(id){entries=entries.map(e=>e.id===id?{...e,idesLogged:!e.idesLogged}:e);persist();}
 
 function openForm(){editId=null;resetForm();document.getElementById('formTitle').textContent='Add new role';document.getElementById('submitBtn').textContent='Add to pipeline';document.getElementById('formWrap').classList.add('open');}
 function closeForm(){document.getElementById('formWrap').classList.remove('open');editId=null;}
-function resetForm(){['f-company','f-role','f-comp','f-notes'].forEach(id=>document.getElementById(id).value='');document.getElementById('f-date').value=TODAY;document.getElementById('f-method').value='Greenhouse';document.getElementById('f-status').value='Active';document.getElementById('f-ides').checked=false;}
+function resetForm(){['f-company','f-role','f-comp','f-notes'].forEach(id=>document.getElementById(id).value='');document.getElementById('f-date').value=TODAY();document.getElementById('f-method').value='Greenhouse';document.getElementById('f-status').value='Active';}
 
 function startEdit(id){
   const e=entries.find(x=>x.id===id);if(!e)return;editId=id;
   document.getElementById('f-company').value=e.company;document.getElementById('f-role').value=e.role;
   document.getElementById('f-date').value=e.dateApplied;document.getElementById('f-method').value=e.method;
   document.getElementById('f-comp').value=e.compRange||'';document.getElementById('f-status').value=e.status;
-  document.getElementById('f-notes').value=e.nextAction||'';document.getElementById('f-ides').checked=e.idesLogged||false;
+  document.getElementById('f-notes').value=e.nextAction||'';
   document.getElementById('formTitle').textContent='Edit entry';document.getElementById('submitBtn').textContent='Save changes';
   document.getElementById('formWrap').classList.add('open');document.getElementById('formWrap').scrollIntoView({behavior:'smooth'});
 }
@@ -440,9 +497,9 @@ function handleSubmit(){
   if(!company||!role)return;
   const newStatus=document.getElementById('f-status').value;
   const prev=editId?entries.find(e=>e.id===editId)?.status:null;
-  const entry={id:editId||Date.now().toString(),company,role,dateApplied:document.getElementById('f-date').value||TODAY,method:document.getElementById('f-method').value,compRange:document.getElementById('f-comp').value.trim(),status:newStatus,statusDate:TODAY,nextAction:document.getElementById('f-notes').value.trim(),idesLogged:document.getElementById('f-ides').checked};
+  const entry={id:editId||Date.now().toString(),company,role,dateApplied:document.getElementById('f-date').value||TODAY(),method:document.getElementById('f-method').value,compRange:document.getElementById('f-comp').value.trim(),status:newStatus,statusDate:TODAY(),nextAction:document.getElementById('f-notes').value.trim(),idesLogged:(editId?(entries.find(e=>e.id===editId)?.idesLogged||false):false)};
   if(editId){entries=entries.map(e=>e.id===editId?entry:e);}else{entries=[...entries,entry];}
-  if(newStatus==='Interviewing'&&prev!=='Interviewing')fireConfetti();
+  if(CELEBRATE[newStatus]&&prev!==newStatus)fireConfetti(CELEBRATE[newStatus]);
   persist();closeForm();render();
 }
 
